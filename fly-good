@@ -1,0 +1,249 @@
+-- Broom Sit-Fly Script (Small Circular Black/Pink Button + Under-Body Broom + Anti-Fling) for Delta / MMV
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+
+local flyEnabled = false
+local flySpeed = 55
+
+local function getParentGui()
+	local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
+	if ok and coreGui then
+		local test = Instance.new("Frame")
+		test.Name = "_Test"
+		local parented = pcall(function() test.Parent = coreGui end)
+		test:Destroy()
+		if parented then return coreGui end
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local guiParent = getParentGui()
+if guiParent:FindFirstChild("BroomSitFly_Gui") then
+	guiParent.BroomSitFly_Gui:Destroy()
+end
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "BroomSitFly_Gui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = guiParent
+
+-- Small circular, draggable, black button with pink text
+local btn = Instance.new("TextButton")
+btn.Name = "BroomToggleBtn"
+btn.Size = UDim2.new(0, 64, 0, 64)
+btn.Position = UDim2.new(0.76, 0, 0.28, 0)
+btn.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
+btn.TextColor3 = Color3.fromRGB(255, 105, 180)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 9
+btn.TextWrapped = true
+btn.Text = "BROOM :OFF❤️"
+btn.Active = true
+btn.Draggable = true
+btn.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(1, 0)
+corner.Parent = btn
+
+local stroke = Instance.new("UIStroke")
+stroke.Color = Color3.fromRGB(255, 105, 180)
+stroke.Thickness = 1.25
+stroke.Parent = btn
+
+local bodyVel, bodyGyro, sitAnimTrack
+local activeBroomTool = nil
+local savedGrip = nil
+
+local function getEquippedBroom(char)
+	if not char then return nil end
+	for _, child in ipairs(char:GetChildren()) do
+		if child:IsA("Tool") then
+			if child.Name:lower():find("broom") then
+				return child
+			end
+			for _, desc in ipairs(child:GetDescendants()) do
+				if desc.Name:lower():find("broom") then
+					return child
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function setUnderBodyGrip(tool)
+	if not tool or not tool:IsA("Tool") then return end
+	if activeBroomTool ~= tool then
+		if activeBroomTool and savedGrip then
+			pcall(function() activeBroomTool.Grip = savedGrip end)
+		end
+		activeBroomTool = tool
+		savedGrip = tool.Grip
+	end
+
+	local targetGrip = CFrame.new(1.45, -1.65, -0.35) * CFrame.Angles(math.rad(90), 0, 0)
+	if tool.Grip ~= targetGrip then
+		tool.Grip = targetGrip
+	end
+end
+
+local function restoreBroomGrip()
+	if activeBroomTool and savedGrip then
+		pcall(function()
+			activeBroomTool.Grip = savedGrip
+		end)
+	end
+	activeBroomTool = nil
+	savedGrip = nil
+end
+
+local function stopSitAnim()
+	if sitAnimTrack then
+		pcall(function() sitAnimTrack:Stop(0.1) end)
+		sitAnimTrack = nil
+	end
+end
+
+local function neutralizeMomentum(char)
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			part.AssemblyLinearVelocity = Vector3.zero
+			part.AssemblyAngularVelocity = Vector3.zero
+		end
+	end
+end
+
+local function clearMovers()
+	local hadMovers = (bodyVel ~= nil or bodyGyro ~= nil)
+	if bodyVel then bodyVel:Destroy() bodyVel = nil end
+	if bodyGyro then bodyGyro:Destroy() bodyGyro = nil end
+	stopSitAnim()
+	restoreBroomGrip()
+
+	local char = LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+
+	if char and hadMovers then
+		neutralizeMomentum(char)
+		if root then
+			local pos = root.Position
+			local look = root.CFrame.LookVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			if flatLook.Magnitude > 0.01 then
+				root.CFrame = CFrame.lookAt(pos, pos + flatLook)
+			end
+		end
+		if hum then
+			hum.PlatformStand = false
+			hum.Sit = false
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end
+		task.defer(function()
+			if LocalPlayer.Character then
+				neutralizeMomentum(LocalPlayer.Character)
+			end
+		end)
+	elseif hum then
+		hum.PlatformStand = false
+	end
+end
+
+local function ensureMovers(root)
+	if not root then return end
+	if not bodyVel or not bodyVel.Parent then
+		bodyVel = Instance.new("BodyVelocity")
+		bodyVel.Name = "BroomFlyVelocity"
+		bodyVel.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+		bodyVel.Velocity = Vector3.zero
+		bodyVel.Parent = root
+	end
+	if not bodyGyro or not bodyGyro.Parent then
+		bodyGyro = Instance.new("BodyGyro")
+		bodyGyro.Name = "BroomFlyGyro"
+		bodyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+		bodyGyro.P = 1e4
+		bodyGyro.CFrame = root.CFrame
+		bodyGyro.Parent = root
+	end
+end
+
+local function applySitPose(humanoid)
+	if not humanoid then return end
+	humanoid.PlatformStand = false
+	humanoid.Sit = true
+
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if animator and not sitAnimTrack then
+		local anim = Instance.new("Animation")
+		anim.AnimationId = "rbxassetid://2506281703"
+		pcall(function()
+			sitAnimTrack = animator:LoadAnimation(anim)
+			sitAnimTrack.Priority = Enum.AnimationPriority.Action
+			sitAnimTrack.Looped = true
+			sitAnimTrack:Play(0.1)
+		end)
+	end
+end
+
+local function updateButtonVisual()
+	if flyEnabled then
+		btn.Text = "BROOM :ON💚"
+	else
+		btn.Text = "BROOM :OFF❤️"
+	end
+end
+
+btn.MouseButton1Click:Connect(function()
+	flyEnabled = not flyEnabled
+	updateButtonVisual()
+	if not flyEnabled then
+		clearMovers()
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if not flyEnabled then return end
+
+	local char = LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if not root or not hum then return end
+
+	local broomTool = getEquippedBroom(char)
+	if not broomTool then
+		clearMovers()
+		return
+	end
+
+	setUnderBodyGrip(broomTool)
+	ensureMovers(root)
+	applySitPose(hum)
+
+	local cam = workspace.CurrentCamera
+	local moveDir = hum.MoveDirection
+
+	if moveDir.Magnitude > 0 then
+		local forward = cam.CFrame.LookVector
+		local right = cam.CFrame.RightVector
+		local dir = (right * moveDir:Dot(right)) + (forward * moveDir:Dot(forward))
+		if dir.Magnitude > 0 then
+			bodyVel.Velocity = dir.Unit * flySpeed
+		else
+			bodyVel.Velocity = moveDir * flySpeed
+		end
+	else
+		bodyVel.Velocity = Vector3.zero
+	end
+
+	bodyGyro.CFrame = CFrame.lookAt(root.Position, root.Position + cam.CFrame.LookVector)
+end)
+
+LocalPlayer.CharacterAdded:Connect(function()
+	activeBroomTool = nil
+	savedGrip = nil
+	clearMovers()
+end)
