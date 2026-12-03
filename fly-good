@@ -1,10 +1,10 @@
--- Broom Sit-Fly Script (Small Circular Black/Pink Button + Under-Body Broom + Anti-Fling) for Delta / MMV
+-- Broom Sit-Fly Script (Speed 100 + Small Circular Black/Pink Button + Under-Body Broom + Anti-Fling) for Delta / MMV
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local LocalPlayer = Players.LocalPlayer
 
 local flyEnabled = false
-local flySpeed = 55
+local flySpeed = 100
 
 local function getParentGui()
 	local ok, coreGui = pcall(function() return game:GetService("CoreGui") end)
@@ -205,7 +205,7 @@ btn.MouseButton1Click:Connect(function()
 	end
 end)
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt)
 	if not flyEnabled then return end
 
 	local char = LocalPlayer.Character
@@ -235,8 +235,11 @@ RunService.RenderStepped:Connect(function()
 		else
 			bodyVel.Velocity = moveDir * flySpeed
 		end
+		root.CFrame = root.CFrame + (bodyVel.Velocity * math.min(dt, 0.05))
 	else
 		bodyVel.Velocity = Vector3.zero
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
 	end
 
 	bodyGyro.CFrame = CFrame.lookAt(root.Position, root.Position + cam.CFrame.LookVector)
